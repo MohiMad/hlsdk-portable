@@ -144,7 +144,7 @@ This is a **timer/victory condition system**, NOT a spawn system. It:
 - Counts time (seconds → minutes → hours)
 - Sends `gmsgTimer` HUD message to clients
 - Fires `m_sSurvivalTriggerWhenWon` when time expires
-- References global `m_iSimonMode` (Simon Says mode variant)
+- References global `m_iSimonMode` (Simon mode variant)
 - Stops player MP3 on win
 
 Monster spawning in survival maps is handled by MonsterMaker entities placed in the map.

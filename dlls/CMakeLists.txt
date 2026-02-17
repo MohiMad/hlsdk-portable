@@ -157,6 +157,7 @@ set (SVDLL_SOURCES
 	Taller.cpp
 	Sewmo.cpp
 	Nerd.cpp
+	cof_monster_random_spawn.cpp
 )
 
 if (HAVE_STRLCPY)

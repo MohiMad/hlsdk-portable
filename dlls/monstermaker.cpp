@@ -1,20 +1,18 @@
 /***
-*
-*	Copyright (c) 1996-2002, Valve LLC. All rights reserved.
-*	
-*	This product contains software technology licensed from Id 
-*	Software, Inc. ("Id Technology").  Id Technology (c) 1996 Id Software, Inc. 
-*	All Rights Reserved.
-*
-*   Use, distribution, and modification of this source code and/or resulting
-*   object code is restricted to non-commercial enhancements to products from
-*   Valve LLC.  All other use, distribution, or modification is prohibited
-*   without written permission from Valve LLC.
-*
-****/
+ *
+ * Copyright (c) 1996-2002, Valve LLC. All rights reserved.
+ * * This product contains software technology licensed from Id
+ * Software, Inc. ("Id Technology").  Id Technology (c) 1996 Id Software, Inc.
+ * All Rights Reserved.
+ *
+ * Use, distribution, and modification of this source code and/or resulting
+ * object code is restricted to non-commercial enhancements to products from
+ * Valve LLC.  All other use, distribution, or modification is prohibited
+ * without written permission from Valve LLC.
+ *
+ ****/
 //=========================================================
-// Monster Maker - this is an entity that creates monsters
-// in the game.
+// Monster Maker - CoF Version
 //=========================================================
 
 #include "extdll.h"
@@ -24,9 +22,10 @@
 #include "saverestore.h"
 
 // Monstermaker spawnflags
-#define	SF_MONSTERMAKER_START_ON	1 // start active ( if has targetname )
-#define	SF_MONSTERMAKER_CYCLIC		4 // drop one monster every time fired.
-#define SF_MONSTERMAKER_MONSTERCLIP	8 // Children are blocked by monsterclip
+#define SF_MONSTERMAKER_START_ON 1	  // start active ( if has targetname )
+#define SF_MONSTERMAKER_CYCLIC 4	  // drop one monster every time fired.
+#define SF_MONSTERMAKER_MONSTERCLIP 8 // Children are blocked by monsterclip
+#define SF_MONSTERMAKER_FLICKER 64	  // CoF: Flicker/Glitch appearing effect
 
 //=========================================================
 // MonsterMaker - this ent creates monsters during the game.
@@ -34,256 +33,326 @@
 class CMonsterMaker : public CBaseMonster
 {
 public:
-	void Spawn( void );
-	void Precache( void );
-	void KeyValue( KeyValueData* pkvd);
-	void EXPORT ToggleUse( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
-	void EXPORT CyclicUse( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value );
-	void EXPORT MakerThink( void );
-	void DeathNotice( entvars_t *pevChild );// monster maker children use this to tell the monster maker that they have died.
-	void MakeMonster( void );
+	void Spawn(void);
+	void Precache(void);
+	void KeyValue(KeyValueData *pkvd);
 
-	virtual int Save( CSave &save );
-	virtual int Restore( CRestore &restore );
+	// Inputs
+	void EXPORT ToggleUse(CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value);
+	void EXPORT CyclicUse(CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value);
+
+	// Think Functions
+	void EXPORT MakerThink(void);		// Standard Think
+	void EXPORT MakeMonsterThink(void); // CoF: Delayed spawn Think
+
+	// CoF Director Logic
+	void CallTryMakeMonster(void);
+	void TryMakeMonster(void);
+	void MakeMonster(void);
+
+	void DeathNotice(entvars_t *pevChild);
+
+	virtual int Save(CSave &save);
+	virtual int Restore(CRestore &restore);
 
 	static TYPEDESCRIPTION m_SaveData[];
-	
-	string_t m_iszMonsterClassname;// classname of the monster(s) that will be created.
-	
-	int m_cNumMonsters;// max number of monsters this ent can create
-	
-	int m_cLiveChildren;// how many monsters made by this monster maker that are currently alive
-	int m_iMaxLiveChildren;// max number of monsters that this maker may have out at one time.
 
-	float m_flGround; // z coord of the ground under me, used to make sure no monsters are under the maker when it drops a new child
-
+	string_t m_iszMonsterClassname; // Classname of the monster(s) to create
+	int m_cNumMonsters;				// Max number of monsters this ent can create
+	int m_cLiveChildren;			// Currently alive children
+	int m_iMaxLiveChildren;			// Max allowed alive at once
+	float m_flGround;				// Z coord of the ground (cached)
 	BOOL m_fActive;
-	BOOL m_fFadeChildren;// should we make the children fadeout?
+	BOOL m_fFadeChildren; // Should children fade on death?
+
+	// --- CoF Specific Fields ---
+	int m_iMonsterBody;		 // Bodygroup override (e.g. 1 = headless)
+	float m_fSpawnDelay;	 // Delay before actual spawn
+	string_t m_iszKeyScript; // Script to attach (for item_key)
 };
 
-LINK_ENTITY_TO_CLASS( monstermaker, CMonsterMaker )
+LINK_ENTITY_TO_CLASS(monstermaker, CMonsterMaker)
 
-TYPEDESCRIPTION	CMonsterMaker::m_SaveData[] =
-{
-	DEFINE_FIELD( CMonsterMaker, m_iszMonsterClassname, FIELD_STRING ),
-	DEFINE_FIELD( CMonsterMaker, m_cNumMonsters, FIELD_INTEGER ),
-	DEFINE_FIELD( CMonsterMaker, m_cLiveChildren, FIELD_INTEGER ),
-	DEFINE_FIELD( CMonsterMaker, m_flGround, FIELD_FLOAT ),
-	DEFINE_FIELD( CMonsterMaker, m_iMaxLiveChildren, FIELD_INTEGER ),
-	DEFINE_FIELD( CMonsterMaker, m_fActive, FIELD_BOOLEAN ),
-	DEFINE_FIELD( CMonsterMaker, m_fFadeChildren, FIELD_BOOLEAN ),
+TYPEDESCRIPTION CMonsterMaker::m_SaveData[] =
+	{
+		DEFINE_FIELD(CMonsterMaker, m_iszMonsterClassname, FIELD_STRING),
+		DEFINE_FIELD(CMonsterMaker, m_cNumMonsters, FIELD_INTEGER),
+		DEFINE_FIELD(CMonsterMaker, m_cLiveChildren, FIELD_INTEGER),
+		DEFINE_FIELD(CMonsterMaker, m_flGround, FIELD_FLOAT),
+		DEFINE_FIELD(CMonsterMaker, m_iMaxLiveChildren, FIELD_INTEGER),
+		DEFINE_FIELD(CMonsterMaker, m_fActive, FIELD_BOOLEAN),
+		DEFINE_FIELD(CMonsterMaker, m_fFadeChildren, FIELD_BOOLEAN),
+		// CoF Additions
+		DEFINE_FIELD(CMonsterMaker, m_iMonsterBody, FIELD_INTEGER),
+		DEFINE_FIELD(CMonsterMaker, m_fSpawnDelay, FIELD_FLOAT),
+		DEFINE_FIELD(CMonsterMaker, m_iszKeyScript, FIELD_STRING),
 };
 
-IMPLEMENT_SAVERESTORE( CMonsterMaker, CBaseMonster )
+IMPLEMENT_SAVERESTORE(CMonsterMaker, CBaseMonster)
 
-void CMonsterMaker::KeyValue( KeyValueData *pkvd )
+void CMonsterMaker::KeyValue(KeyValueData *pkvd)
 {
-	if( FStrEq( pkvd->szKeyName, "monstercount" ) )
+	if (FStrEq(pkvd->szKeyName, "monstercount"))
 	{
-		m_cNumMonsters = atoi( pkvd->szValue );
+		m_cNumMonsters = atoi(pkvd->szValue);
 		pkvd->fHandled = TRUE;
 	}
-	else if( FStrEq( pkvd->szKeyName, "m_imaxlivechildren" ) )
+	else if (FStrEq(pkvd->szKeyName, "m_imaxlivechildren"))
 	{
-		m_iMaxLiveChildren = atoi( pkvd->szValue );
+		m_iMaxLiveChildren = atoi(pkvd->szValue);
 		pkvd->fHandled = TRUE;
 	}
-	else if( FStrEq( pkvd->szKeyName, "monstertype" ) )
+	else if (FStrEq(pkvd->szKeyName, "monstertype"))
 	{
-		m_iszMonsterClassname = ALLOC_STRING( pkvd->szValue );
+		m_iszMonsterClassname = ALLOC_STRING(pkvd->szValue);
+		pkvd->fHandled = TRUE;
+	}
+	// --- CoF Logic Integration ---
+	else if (FStrEq(pkvd->szKeyName, "m_iMonsterBody"))
+	{
+		m_iMonsterBody = atoi(pkvd->szValue);
+		pkvd->fHandled = TRUE;
+	}
+	else if (FStrEq(pkvd->szKeyName, "m_fSpawnDelay"))
+	{
+		m_fSpawnDelay = atof(pkvd->szValue);
+		pkvd->fHandled = TRUE;
+	}
+	else if (FStrEq(pkvd->szKeyName, "keyscript"))
+	{
+		m_iszKeyScript = ALLOC_STRING(pkvd->szValue);
 		pkvd->fHandled = TRUE;
 	}
 	else
-		CBaseMonster::KeyValue( pkvd );
+		CBaseMonster::KeyValue(pkvd);
 }
 
 void CMonsterMaker::Spawn()
 {
 	pev->solid = SOLID_NOT;
-
 	m_cLiveChildren = 0;
 	Precache();
-	if( !FStringNull( pev->targetname ) )
-	{
-		if( pev->spawnflags & SF_MONSTERMAKER_CYCLIC )
-		{
-			SetUse( &CMonsterMaker::CyclicUse );// drop one monster each time we fire
-		}
-		else
-		{
-			SetUse( &CMonsterMaker::ToggleUse );// so can be turned on/off
-		}
 
-		if( FBitSet( pev->spawnflags, SF_MONSTERMAKER_START_ON ) )
+	// CoF/HL Initialization Logic
+	if (!FStringNull(pev->targetname))
+	{
+		if (pev->spawnflags & SF_MONSTERMAKER_CYCLIC)
+			SetUse(&CMonsterMaker::CyclicUse);
+		else
+			SetUse(&CMonsterMaker::ToggleUse);
+
+		if (FBitSet(pev->spawnflags, SF_MONSTERMAKER_START_ON))
 		{
-			// start making monsters as soon as monstermaker spawns
 			m_fActive = TRUE;
-			SetThink( &CMonsterMaker::MakerThink );
+			SetThink(&CMonsterMaker::MakerThink);
+			pev->nextthink = gpGlobals->time + m_flDelay;
 		}
 		else
 		{
-			// wait to be activated.
 			m_fActive = FALSE;
-			SetThink( &CBaseEntity::SUB_DoNothing );
+			SetThink(&CBaseEntity::SUB_DoNothing);
 		}
 	}
 	else
 	{
-		// no targetname, just start.
+		// No targetname -> Always Active (Survival Mode behavior)
 		pev->nextthink = gpGlobals->time + m_flDelay;
 		m_fActive = TRUE;
-		SetThink( &CMonsterMaker::MakerThink );
+		SetThink(&CMonsterMaker::MakerThink);
 	}
 
-	if( m_cNumMonsters == 1 )
-	{
-		m_fFadeChildren = FALSE;
-	}
-	else
-	{
-		m_fFadeChildren = TRUE;
-	}
-
+	m_fFadeChildren = (m_cNumMonsters != 1);
 	m_flGround = 0;
 }
 
-void CMonsterMaker::Precache( void )
+void CMonsterMaker::Precache(void)
 {
 	CBaseMonster::Precache();
-
-	UTIL_PrecacheOther( STRING( m_iszMonsterClassname ) );
+	UTIL_PrecacheOther(STRING(m_iszMonsterClassname));
 }
 
-//=========================================================
-// MakeMonster-  this is the code that drops the monster
-//=========================================================
-void CMonsterMaker::MakeMonster( void )
+// ---------------------------------------------------------
+// CoF Logic: CallTryMakeMonster
+// Entry point for Cyclic/Toggle use
+// ---------------------------------------------------------
+void CMonsterMaker::CallTryMakeMonster(void)
 {
-	edict_t	*pent;
-	entvars_t *pevCreate;
+	m_fActive = TRUE;
+	TryMakeMonster();
+}
 
-	if( m_iMaxLiveChildren > 0 && m_cLiveChildren >= m_iMaxLiveChildren )
-	{
-		// not allowed to make a new one yet. Too many live ones out right now.
+// ---------------------------------------------------------
+// CoF Logic: TryMakeMonster
+// Checks limits and handles the Spawn Delay before spawning
+// ---------------------------------------------------------
+void CMonsterMaker::TryMakeMonster(void)
+{
+	// 1. Check Limits
+	if (m_iMaxLiveChildren > 0 && m_cLiveChildren >= m_iMaxLiveChildren)
 		return;
-	}
 
-	if( !m_flGround )
+	// 2. Check Ground (Cache ground Z)
+	if (!m_flGround)
 	{
-		// set altitude. Now that I'm activated, any breakables, etc should be out from under me. 
 		TraceResult tr;
-
-		UTIL_TraceLine( pev->origin, pev->origin - Vector( 0, 0, 2048 ), ignore_monsters, ENT( pev ), &tr );
+		UTIL_TraceLine(pev->origin, pev->origin - Vector(0, 0, 2048), ignore_monsters, ENT(pev), &tr);
 		m_flGround = tr.vecEndPos.z;
 	}
 
-	Vector mins = pev->origin - Vector( 34, 34, 0 );
-	Vector maxs = pev->origin + Vector( 34, 34, 0 );
+	// 3. Check for Blocking Entities
+	Vector mins = pev->origin - Vector(34, 34, 0);
+	Vector maxs = pev->origin + Vector(34, 34, 0);
 	maxs.z = pev->origin.z;
 	mins.z = m_flGround;
 
 	CBaseEntity *pList[2];
-	int count = UTIL_EntitiesInBox( pList, 2, mins, maxs, FL_CLIENT | FL_MONSTER );
-	if( count )
+	int count = UTIL_EntitiesInBox(pList, 2, mins, maxs, FL_CLIENT | FL_MONSTER);
+	if (count)
 	{
-		// don't build a stack of monsters!
+		// Blocked - do not spawn, but do not abort (try again next think)
 		return;
 	}
 
-	pent = CREATE_NAMED_ENTITY( m_iszMonsterClassname );
-
-	if( FNullEnt( pent ) )
+	// 4. CoF Spawn Delay Logic
+	if (m_fSpawnDelay > 0)
 	{
-		ALERT ( at_console, "NULL Ent in MonsterMaker!\n" );
-		return;
+		// If we have a delay, fire targets NOW, but schedule spawn LATER
+		if (!FStringNull(pev->target))
+			FireTargets(STRING(pev->target), this, this, USE_TOGGLE, 0);
+
+		SetThink(&CMonsterMaker::MakeMonsterThink);
+		pev->nextthink = gpGlobals->time + m_fSpawnDelay;
 	}
-
-	// If I have a target, fire!
-	if( !FStringNull( pev->target ) )
+	else
 	{
-		// delay already overloaded for this entity, so can't call SUB_UseTargets()
-		FireTargets( STRING( pev->target ), this, this, USE_TOGGLE, 0 );
-	}
-
-	pevCreate = VARS( pent );
-	pevCreate->origin = pev->origin;
-	pevCreate->angles = pev->angles;
-	SetBits( pevCreate->spawnflags, SF_MONSTER_FALL_TO_GROUND );
-
-	// Children hit monsterclip brushes
-	if( pev->spawnflags & SF_MONSTERMAKER_MONSTERCLIP )
-		SetBits( pevCreate->spawnflags, SF_MONSTER_HITMONSTERCLIP );
-
-	DispatchSpawn( ENT( pevCreate ) );
-	pevCreate->owner = edict();
-
-	if( !FStringNull( pev->netname ) )
-	{
-		// if I have a netname (overloaded), give the child monster that name as a targetname
-		pevCreate->targetname = pev->netname;
-	}
-
-	m_cLiveChildren++;// count this monster
-	m_cNumMonsters--;
-
-	if( m_cNumMonsters == 0 )
-	{
-		// Disable this forever.  Don't kill it because it still gets death notices
-		SetThink( NULL );
-		SetUse( NULL );
+		// Immediate spawn
+		MakeMonster();
 	}
 }
 
-//=========================================================
-// CyclicUse - drops one monster from the monstermaker
-// each time we call this.
-//=========================================================
-void CMonsterMaker::CyclicUse( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
+// ---------------------------------------------------------
+// CoF Logic: MakeMonsterThink
+// Helper for delayed spawns
+// ---------------------------------------------------------
+void CMonsterMaker::MakeMonsterThink(void)
 {
 	MakeMonster();
+
+	// Restore normal thinking if active
+	if (m_fActive)
+	{
+		SetThink(&CMonsterMaker::MakerThink);
+		pev->nextthink = gpGlobals->time + m_flDelay;
+	}
 }
 
-//=========================================================
-// ToggleUse - activates/deactivates the monster maker
-//=========================================================
-void CMonsterMaker::ToggleUse( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
+// ---------------------------------------------------------
+// CoF Logic: MakeMonster
+// The actual instantiation with CoF properties
+// ---------------------------------------------------------
+void CMonsterMaker::MakeMonster(void)
 {
-	if( !ShouldToggle( useType, m_fActive ) )
+	edict_t *pent = CREATE_NAMED_ENTITY(m_iszMonsterClassname);
+	if (FNullEnt(pent))
+	{
+		ALERT(at_console, "NULL Ent in MonsterMaker!\n");
+		return;
+	}
+
+	// If NO delay, fire targets now (Standard HL behavior).
+	// If delay existed, we already fired them in TryMakeMonster.
+	if (m_fSpawnDelay <= 0 && !FStringNull(pev->target))
+	{
+		FireTargets(STRING(pev->target), this, this, USE_TOGGLE, 0);
+	}
+
+	// --- Apply Properties ---
+	entvars_t *pevCreate = VARS(pent);
+	pevCreate->origin = pev->origin;
+	pevCreate->angles = pev->angles;
+	SetBits(pevCreate->spawnflags, SF_MONSTER_FALL_TO_GROUND);
+
+	// CoF: Propagate MonsterClip flag
+	if (pev->spawnflags & SF_MONSTERMAKER_MONSTERCLIP)
+		SetBits(pevCreate->spawnflags, SF_MONSTER_HITMONSTERCLIP);
+
+	// CoF: Body Group (Headless, weapon variants, etc.)
+	if (m_iMonsterBody > 0)
+	{
+		pevCreate->body = m_iMonsterBody;
+	}
+
+	// CoF: Item Scripts (Requires m_iszScript support in CBaseEntity)
+	if (!FStringNull(m_iszKeyScript))
+	{
+		CBaseEntity *pEntity = CBaseEntity::Instance(pent);
+		if (pEntity)
+		{
+			// TODO: Uncomment if/when you add m_iszScript to CBaseEntity
+			// pEntity->m_iszScript = m_iszKeyScript;
+		}
+	}
+
+	// --- Spawn ---
+	DispatchSpawn(ENT(pevCreate));
+	pevCreate->owner = edict();
+
+	// --- CoF: Flicker Appearing Effect ---
+	if (pev->spawnflags & SF_MONSTERMAKER_FLICKER)
+	{
+		CBaseMonster *pMon = (CBaseMonster *)CBaseEntity::Instance(pent);
+		if (pMon)
+		{
+			// TODO: Uncomment if/when you add StartFlickerEffect to CBaseMonster
+			// pMon->StartFlickerEffect();
+		}
+	}
+
+	if (!FStringNull(pev->netname))
+		pevCreate->targetname = pev->netname;
+
+	m_cLiveChildren++;
+	m_cNumMonsters--;
+
+	if (m_cNumMonsters == 0)
+	{
+		SetThink(NULL);
+		SetUse(NULL);
+	}
+}
+
+void CMonsterMaker::CyclicUse(CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value)
+{
+	CallTryMakeMonster();
+}
+
+void CMonsterMaker::ToggleUse(CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value)
+{
+	if (!ShouldToggle(useType, m_fActive))
 		return;
 
-	if( m_fActive )
+	if (m_fActive)
 	{
 		m_fActive = FALSE;
-		SetThink( NULL );
+		SetThink(NULL);
 	}
 	else
 	{
 		m_fActive = TRUE;
-		SetThink( &CMonsterMaker::MakerThink );
+		SetThink(&CMonsterMaker::MakerThink);
+		CallTryMakeMonster(); // CoF fires immediately on Toggle ON
 	}
-
-	pev->nextthink = gpGlobals->time;
 }
 
-//=========================================================
-// MakerThink - creates a new monster every so often
-//=========================================================
-void CMonsterMaker::MakerThink( void )
+void CMonsterMaker::MakerThink(void)
 {
 	pev->nextthink = gpGlobals->time + m_flDelay;
-
-	MakeMonster();
+	TryMakeMonster();
 }
 
-//=========================================================
-//=========================================================
-void CMonsterMaker::DeathNotice( entvars_t *pevChild )
+void CMonsterMaker::DeathNotice(entvars_t *pevChild)
 {
-	// ok, we've gotten the deathnotice from our child, now clear out its owner if we don't want it to fade.
 	m_cLiveChildren--;
-
-	if( !m_fFadeChildren )
-	{
+	if (!m_fFadeChildren)
 		pevChild->owner = NULL;
-	}
 }
