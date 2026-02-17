@@ -298,6 +298,15 @@ void KB_Shutdown( void )
 	g_kbkeys = NULL;
 }
 
+bool g_bInventoryOpen = false; 
+
+void IN_InventoryDown( void ) {
+    g_bInventoryOpen = !g_bInventoryOpen; // Toggle state
+}
+void IN_InventoryUp( void ) {
+    // Usually do nothing for toggle buttons
+}
+
 /*
 ============
 KeyDown
@@ -1122,6 +1131,8 @@ void InitInput( void )
 	gEngfuncs.pfnAddCommand( "-graph", IN_GraphUp );
 	gEngfuncs.pfnAddCommand( "+break", IN_BreakDown );
 	gEngfuncs.pfnAddCommand( "-break", IN_BreakUp );
+	gEngfuncs.pfnAddCommand( "+inventory", IN_InventoryDown );
+    gEngfuncs.pfnAddCommand( "-inventory", IN_InventoryUp );
 
 	lookstrafe		= gEngfuncs.pfnRegisterVariable( "lookstrafe", "0", FCVAR_ARCHIVE );
 	lookspring		= gEngfuncs.pfnRegisterVariable( "lookspring", "0", FCVAR_ARCHIVE );

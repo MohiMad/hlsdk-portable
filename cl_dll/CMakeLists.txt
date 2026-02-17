@@ -104,6 +104,8 @@ set (CLDLL_SOURCES
 	hud_update.cpp
 	in_camera.cpp
 	input.cpp
+	InventoryManager.cpp
+    WeaponParser.cpp
 	input_goldsource.cpp
 	input_mouse.cpp
 	input_xash3d.cpp

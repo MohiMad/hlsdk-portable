@@ -149,6 +149,14 @@ set (SVDLL_SOURCES
 	../pm_shared/pm_math.c
 	../pm_shared/pm_shared.c
 	../public/safe_snprintf.c
+	Suicider.cpp
+	Prop.cpp
+	Slower.cpp
+	Faster.cpp
+	Child.cpp
+	Taller.cpp
+	Sewmo.cpp
+	Nerd.cpp
 )
 
 if (HAVE_STRLCPY)

@@ -19,7 +19,11 @@
 
 #include "hud.h"
 #include "cl_util.h"
-//#include "triangleapi.h"
+#include "InventoryDefs.h"
+#include "vgui_int.h"
+#include "triangleapi.h"
+// to access glBindTexture
+#include <GL/gl.h>
 
 #if USE_VGUI
 #include "vgui_TeamFortressViewport.h"
@@ -35,6 +39,7 @@ int grgLogoFrame[MAX_LOGO_FRAMES] =
 };
 
 extern int g_iVisibleMouse;
+extern bool g_bInventoryOpen;
 
 float HUD_GetFOV( void );
 
@@ -217,7 +222,64 @@ int CHud::Redraw( float flTime, int intermission )
 		SPR_DrawAdditive( 0, mx, my, NULL );
 	}
 	*/
+// --- Cry of Fear Inventory Render Hook (OpenGL + TriAPI Version) ---
+    if ( g_bInventoryOpen )
+    {
+        // 1. Draw Background
+        int menuX = ScreenWidth / 2 - 150;
+        int menuY = ScreenHeight / 2 - 150;
+        DrawDarkRectangle(menuX, menuY, 300, 300);
 
+        // 2. Loop through slots
+        for (int i = 0; i < MAX_INVENTORY_SLOTS; i++)
+        {
+            if (g_PlayerInventory[i].iID != -1 && g_PlayerInventory[i].iTextureID > 0)
+            {
+                int col = i % 4;
+                int row = i / 4;
+                int x = menuX + 20 + (col * 70); 
+                int y = menuY + 20 + (row * 70); 
+                int size = 64;
+
+                // 3. Draw using TriAPI with manual GL Binding
+                if ( gEngfuncs.pTriAPI )
+                {
+                    // Set engine to Texture mode so it respects the transparency/color
+                    gEngfuncs.pTriAPI->RenderMode( kRenderTransTexture );
+                    gEngfuncs.pTriAPI->CullFace( TRI_NONE );
+                    
+                    // MANUAL OPENGL BIND: This bypasses the missing SDK function
+                    // We simply tell the GPU "Use this texture ID for the next shape"
+                    glBindTexture( GL_TEXTURE_2D, g_PlayerInventory[i].iTextureID );
+                    
+                    // Set Color to White (so the texture shows up naturally)
+                    gEngfuncs.pTriAPI->Color4ub( 255, 255, 255, 255 );
+                    
+                    // Draw the Quad manually
+                    gEngfuncs.pTriAPI->Begin( TRI_QUADS );
+                        // Top-Left
+                        gEngfuncs.pTriAPI->TexCoord2f( 0, 0 );
+                        gEngfuncs.pTriAPI->Vertex3f( x, y, 0 );
+                        
+                        // Top-Right
+                        gEngfuncs.pTriAPI->TexCoord2f( 1, 0 );
+                        gEngfuncs.pTriAPI->Vertex3f( x + size, y, 0 );
+                        
+                        // Bottom-Right
+                        gEngfuncs.pTriAPI->TexCoord2f( 1, 1 );
+                        gEngfuncs.pTriAPI->Vertex3f( x + size, y + size, 0 );
+                        
+                        // Bottom-Left
+                        gEngfuncs.pTriAPI->TexCoord2f( 0, 1 );
+                        gEngfuncs.pTriAPI->Vertex3f( x, y + size, 0 );
+                    gEngfuncs.pTriAPI->End();
+                    
+                    // Reset mode
+                    gEngfuncs.pTriAPI->RenderMode( kRenderNormal );
+                }
+            }
+        }
+    }
 	return 1;
 }
 
